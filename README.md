@@ -2,71 +2,65 @@
 
 A lightweight Node.js/Express REST API that wraps the [NHTSA vPIC API](https://vpic.nhtsa.dot.gov/api/) to decode Vehicle Identification Numbers (VINs). Features strict early validation, a 3-second upstream timeout, and clean JSON responses.
 
+**🚀 Live API:** `https://vin-decoder-cam2.onrender.com`
+
 ---
 
 ## Architecture
 
 ```
 src/
-├── server.js           # Entry point — loads env, starts HTTP server
-├── app.js              # Express app — middleware, routes, error handlers
+├── server.js             # Entry point — loads env, starts HTTP server
+├── app.js                # Express app — middleware, routes, error handlers
 ├── routes/
-│   └── vinRoutes.js    # GET /:vin and GET /:vin/full
+│   └── vinRoutes.js      # GET /:vin and GET /:vin/full
 ├── middlewares/
-│   └── validation.js   # Regex VIN validation, normalizes to uppercase
+│   └── validation.js     # Regex VIN validation, normalizes to uppercase
 ├── controllers/
-│   └── vinController.js # Maps NHTSA response to clean or full output
+│   └── vinController.js  # Maps NHTSA response to clean or full output
 └── services/
-    └── vpicService.js  # Axios client (3s timeout) for NHTSA vPIC API
+    └── vpicService.js    # Axios client (3s timeout) for NHTSA vPIC API
 ```
 
 ---
 
-## Installation
+## Local Setup
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/xasanof17/vin-decoder.git
 cd vin-decoder
 npm install
 cp .env.example .env
+npm run dev       # dev mode with auto-reload
+# npm start       # production
 ```
 
----
-
-## Running
-
-```bash
-# Development (auto-reload)
-npm run dev
-
-# Production
-npm start
-```
-
-The server starts on `http://localhost:3000` by default (configurable via `PORT` in `.env`).
+Server starts at `http://localhost:3000`.
 
 ---
 
 ## API Reference
 
-### Base URL
-```
-http://localhost:3000/api/decode
-```
+### Base URLs
+
+| Environment | URL |
+|-------------|-----|
+| Production  | `https://vin-decoder-cam2.onrender.com` |
+| Local       | `http://localhost:3000` |
 
 ---
 
 ### `GET /api/decode/:vin`
 
-Decodes a VIN and returns a clean object with the most useful fields.
+Returns the most useful decoded fields for a VIN in a clean key/value object.
 
-**Parameters**
+**Path Parameter**
 
-| Name | In   | Required | Description                  |
-|------|------|----------|------------------------------|
-| vin  | path | Yes      | 17-character alphanumeric VIN |
+| Name | Required | Description |
+|------|----------|-------------|
+| `vin` | Yes | 17-character alphanumeric VIN. Letters `I`, `O`, `Q` are invalid per VIN standard. |
 
-**Success Response `200`**
+**Success `200`**
 
 ```json
 {
@@ -76,27 +70,29 @@ Decodes a VIN and returns a clean object with the most useful fields.
     "model": "Civic",
     "modelYear": "1991",
     "bodyClass": "Sedan/Saloon",
+    "engineCylinders": "4",
     "fuelTypePrimary": "Gasoline",
     "driveType": "Front-Wheel Drive(FWD)"
   }
 }
 ```
 
-Fields absent from the NHTSA response or returned as empty/null/"None"/"Not Applicable" are omitted.
+Fields missing, empty, `"None"`, or `"Not Applicable"` in the NHTSA response are omitted.
 
 ---
 
 ### `GET /api/decode/:vin/full`
 
-Returns the raw, unfiltered `Results` array from NHTSA.
+Returns the raw, unfiltered `Results` array from NHTSA — all 136+ fields.
 
-**Success Response `200`**
+**Success `200`**
 
 ```json
 {
   "vin": "1HGBH41JXMN109186",
   "results": [
-    { "Value": "HONDA", "ValueId": "474", "Variable": "Make", "VariableId": 26 },
+    { "Variable": "Make", "Value": "HONDA", "ValueId": "474", "VariableId": 26 },
+    { "Variable": "Model", "Value": "Civic", "ValueId": "1959", "VariableId": 28 },
     ...
   ]
 }
@@ -106,16 +102,7 @@ Returns the raw, unfiltered `Results` array from NHTSA.
 
 ### Error Responses
 
-| Status | Error                  | Cause                                          |
-|--------|------------------------|------------------------------------------------|
-| 400    | Bad Request            | VIN fails regex — not 17 chars or contains I/O/Q |
-| 404    | Not Found              | Route does not exist                           |
-| 502    | Bad Gateway            | NHTSA returned unexpected data                 |
-| 503    | Service Unavailable    | Could not reach NHTSA (network error)          |
-| 504    | Gateway Timeout        | NHTSA did not respond within 3 seconds         |
-| 500    | Internal Server Error  | Unexpected server-side failure                 |
-
-**Error body format**
+All errors follow this shape:
 
 ```json
 {
@@ -124,35 +111,109 @@ Returns the raw, unfiltered `Results` array from NHTSA.
 }
 ```
 
+| Status | Error | Cause |
+|--------|-------|-------|
+| `400` | Bad Request | VIN is not 17 chars or contains `I`, `O`, or `Q` |
+| `404` | Not Found | Route does not exist |
+| `500` | Internal Server Error | Unexpected server-side failure |
+| `502` | Bad Gateway | NHTSA returned unexpected data |
+| `503` | Service Unavailable | Could not reach NHTSA (network error) |
+| `504` | Gateway Timeout | NHTSA did not respond within 3 seconds |
+
 ---
 
-## Testing with curl
+## Usage Guide
 
-**Valid VIN — standard decode**
+### curl
+
 ```bash
-curl http://localhost:3000/api/decode/1HGBH41JXMN109186
+# Standard decode
+curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186
+
+# Full decode (all raw fields)
+curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186/full
+
+# Pretty-print with jq
+curl -s https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186 | jq .
+
+# Invalid VIN → 400
+curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JX
+
+# VIN with forbidden letter O → 400
+curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN10918O
 ```
 
-**Valid VIN — full decode**
+---
+
+### HTTPie
+
 ```bash
-curl http://localhost:3000/api/decode/1HGBH41JXMN109186/full
+# Install
+pip install httpie
+
+# Standard decode
+http GET https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186
+
+# Full decode
+http GET https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186/full
+
+# Invalid VIN
+http GET https://vin-decoder-cam2.onrender.com/api/decode/BADVIN
+
+# Local
+http GET :3000/api/decode/1HGBH41JXMN109186
 ```
 
-**Too short (400)**
-```bash
-curl http://localhost:3000/api/decode/1HGBH41JX
+---
+
+### JavaScript (fetch)
+
+```js
+const res = await fetch('https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186');
+const data = await res.json();
+console.log(data.decoded.make); // "HONDA"
 ```
 
-**Contains invalid letter O (400)**
-```bash
-curl http://localhost:3000/api/decode/1HGBH41JXMN10918O
+---
+
+### Python (requests)
+
+```python
+import requests
+
+r = requests.get('https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186')
+data = r.json()
+print(data['decoded'])  # {'make': 'HONDA', 'model': 'Civic', ...}
+```
+
+---
+
+### REST Client (VS Code / `.http` files)
+
+```http
+### Standard decode
+GET https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186
+
+### Full decode
+GET https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186/full
+
+### Invalid VIN
+GET https://vin-decoder-cam2.onrender.com/api/decode/TOOSHORT
 ```
 
 ---
 
 ## Environment Variables
 
-| Variable       | Default                            | Description                  |
-|----------------|------------------------------------|------------------------------|
-| PORT           | `3000`                             | Port the server listens on   |
-| VPIC_BASE_URL  | `https://vpic.nhtsa.dot.gov/api`   | NHTSA vPIC API base URL      |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PORT` | `3000` | Port the server listens on |
+| `VPIC_BASE_URL` | `https://vpic.nhtsa.dot.gov/api` | NHTSA vPIC API base URL |
+
+---
+
+## Notes
+
+- The NHTSA vPIC API is a **free, public API** — no key required.
+- Render free tier **spins down after 15 min of inactivity**. The first request after sleep takes ~20–30s to wake. Subsequent requests are instant.
+- VINs are normalized to **uppercase** automatically before validation and decoding.
