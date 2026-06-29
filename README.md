@@ -13,13 +13,17 @@ src/
 ├── server.js             # Entry point — loads env, starts HTTP server
 ├── app.js                # Express app — middleware, routes, error handlers
 ├── routes/
-│   └── vinRoutes.js      # GET /:vin and GET /:vin/full
+│   ├── vinRoutes.js      # GET /:vin and GET /:vin/full
+│   └── plateRoutes.js    # GET /:state/:plate
 ├── middlewares/
-│   └── validation.js     # Regex VIN validation, normalizes to uppercase
+│   ├── validation.js     # Regex VIN validation, normalizes to uppercase
+│   └── plateValidation.js# State + plate format validation
 ├── controllers/
-│   └── vinController.js  # Maps NHTSA response to clean or full output
+│   ├── vinController.js  # Maps NHTSA response to clean or full output
+│   └── plateController.js# Plate → VIN → decoded response
 └── services/
-    └── vpicService.js    # Axios client (3s timeout) for NHTSA vPIC API
+    ├── vpicService.js    # Axios client (3s timeout) for NHTSA vPIC API
+    └── plateService.js   # Axios client for platetovin.com API
 ```
 
 ---
@@ -100,6 +104,39 @@ Returns the raw, unfiltered `Results` array from NHTSA — all 136+ fields.
 
 ---
 
+### `GET /api/plate/:state/:plate`
+
+Looks up a VIN from a US license plate + state, then returns decoded vehicle data.
+
+Requires a `PLATE_TO_VIN_API_KEY` from [platetovin.com](https://platetovin.com).
+
+**Path Parameters**
+
+| Name | Required | Description |
+|------|----------|-------------|
+| `state` | Yes | 2-letter US state abbreviation (e.g. `CA`, `TX`) |
+| `plate` | Yes | License plate number (2–8 alphanumeric characters) |
+
+**Success `200`**
+
+```json
+{
+  "plate": "8DME46",
+  "state": "CA",
+  "vin": "1G1YY26U075100001",
+  "decoded": {
+    "make": "CHEVROLET",
+    "model": "Corvette",
+    "modelYear": "2007",
+    "bodyClass": "Coupe",
+    "fuelTypePrimary": "Gasoline",
+    "driveType": "Rear-Wheel Drive(RWD)"
+  }
+}
+```
+
+---
+
 ### Error Responses
 
 All errors follow this shape:
@@ -114,11 +151,14 @@ All errors follow this shape:
 | Status | Error | Cause |
 |--------|-------|-------|
 | `400` | Bad Request | VIN is not 17 chars or contains `I`, `O`, or `Q` |
+| `400` | Bad Request | Invalid state abbreviation or plate format |
 | `404` | Not Found | Route does not exist |
+| `404` | Not Found | No vehicle found for the given plate + state |
 | `500` | Internal Server Error | Unexpected server-side failure |
+| `500` | Internal Server Error | Invalid or missing `PLATE_TO_VIN_API_KEY` |
 | `502` | Bad Gateway | NHTSA returned unexpected data |
-| `503` | Service Unavailable | Could not reach NHTSA (network error) |
-| `504` | Gateway Timeout | NHTSA did not respond within 3 seconds |
+| `503` | Service Unavailable | Could not reach upstream API (network error) |
+| `504` | Gateway Timeout | Upstream API did not respond within timeout |
 
 ---
 
@@ -132,6 +172,9 @@ curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186
 
 # Full decode (all raw fields)
 curl https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186/full
+
+# Plate lookup (requires PLATE_TO_VIN_API_KEY)
+curl https://vin-decoder-cam2.onrender.com/api/plate/CA/8DME46
 
 # Pretty-print with jq
 curl -s https://vin-decoder-cam2.onrender.com/api/decode/1HGBH41JXMN109186 | jq .
@@ -209,6 +252,7 @@ GET https://vin-decoder-cam2.onrender.com/api/decode/TOOSHORT
 |----------|---------|-------------|
 | `PORT` | `3000` | Port the server listens on |
 | `VPIC_BASE_URL` | `https://vpic.nhtsa.dot.gov/api` | NHTSA vPIC API base URL |
+| `PLATE_TO_VIN_API_KEY` | — | API key from [platetovin.com](https://platetovin.com). Required for `GET /api/plate/:state/:plate`. |
 
 ---
 

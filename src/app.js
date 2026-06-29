@@ -1,11 +1,13 @@
 import express from 'express';
 import vinRoutes from './routes/vinRoutes.js';
+import plateRoutes from './routes/plateRoutes.js';
 
 const app = express();
 
 app.use(express.json());
 
 app.use('/api/decode', vinRoutes);
+app.use('/api/plate', plateRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found', message: `Route ${req.method} ${req.path} not found` });
